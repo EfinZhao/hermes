@@ -30,12 +30,14 @@ set(MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../../main)
 
 add_executable(host_tests
   test_clock.cpp
+  test_link.cpp
   test_packet.cpp
   test_packetizer.cpp
   test_sim_can_source.cpp
   test_stream.cpp
   test_translator.cpp
   ${MAIN}/clock.cpp
+  ${MAIN}/link_loopback.cpp
   ${MAIN}/packet.cpp
   ${MAIN}/packetizer.cpp
   ${MAIN}/stream.cpp
