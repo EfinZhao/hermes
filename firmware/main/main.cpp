@@ -67,5 +67,10 @@ extern "C" void app_main(void) {
              " windows, %" PRIu32 " packets (%" PRIu32 " dropped, %" PRIu32 " sent, %" PRIu32 " unsent)",
              hermes::now_ms(), s.frames.load(), s.frames_dropped.load(), s.samples.load(), s.windows.load(),
              s.packets.load(), s.packets_dropped.load(), s.packets_sent.load(), s.packets_unsent.load());
+    if (const auto* can = hermes::pipeline::can_stats()) {
+      ESP_LOGI(TAG, "CAN: %" PRIu32 " frames, %" PRIu32 " queue full, %" PRIu32 " bus errors%s", can->frames.load(),
+               can->queue_full.load(), can->bus_errors.load(),
+               can->frames.load() == 0 && can->bus_errors.load() > 0 ? " (wrong bitrate?)" : "");
+    }
   }
 }

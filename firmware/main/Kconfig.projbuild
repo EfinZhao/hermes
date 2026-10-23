@@ -1,5 +1,36 @@
 menu "hermes"
 
+    choice HERMES_CAN_SOURCE
+        prompt "Where CAN frames come from"
+        default HERMES_CAN_SOURCE_TWAI
+        help
+            The car's bus through the TWAI controller (always listen-only), or a simulated bus that
+            needs no hardware (QEMU, a bare board, a demo fallback).
+
+        config HERMES_CAN_SOURCE_TWAI
+            bool "The CAN bus (TWAI, listen-only)"
+        config HERMES_CAN_SOURCE_SIM
+            bool "Simulated bus"
+    endchoice
+
+    config HERMES_CAN_BITRATE
+        int "CAN bitrate (bit/s)"
+        default 1000000
+        depends on HERMES_CAN_SOURCE_TWAI
+        help
+            Must match the car's bus exactly (MoTeC M130 projects usually run 1 Mbit/s; confirm in
+            M1 Build). A wrong bitrate gives no frames, only bus errors.
+
+    config HERMES_CAN_RX_GPIO
+        int "CAN RX GPIO (from the transceiver's RXD)"
+        default 4
+        depends on HERMES_CAN_SOURCE_TWAI
+
+    config HERMES_CAN_TX_GPIO
+        int "CAN TX GPIO (to the transceiver's TXD; never driven in listen-only)"
+        default 5
+        depends on HERMES_CAN_SOURCE_TWAI
+
     choice HERMES_NETWORK
         prompt "Network for the live link"
         default HERMES_NETWORK_WIFI

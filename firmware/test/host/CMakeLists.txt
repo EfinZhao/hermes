@@ -29,6 +29,7 @@ FetchContent_MakeAvailable(googletest json)
 set(MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../../main)
 
 add_executable(host_tests
+  test_can_source.cpp
   test_clock.cpp
   test_link.cpp
   test_packet.cpp
@@ -42,6 +43,7 @@ add_executable(host_tests
   ${MAIN}/packet.cpp
   ${MAIN}/packetizer.cpp
   ${MAIN}/stream.cpp
+  ${MAIN}/sources/can_source.cpp
   ${MAIN}/sources/sim_can_source.cpp
   ${MAIN}/translator.cpp)
 target_include_directories(host_tests PRIVATE ${MAIN})
