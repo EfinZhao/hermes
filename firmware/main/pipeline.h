@@ -1,6 +1,6 @@
 // The running firmware: FreeRTOS tasks joined by queues.
 //
-//   source task ──frames──> process task ──packets──> send task ──> link (#11)
+//   source task ──frames──> process task ──packets──> send task ──> Link
 //   (CAN or sim)            translator, LIVE stream,   one packet at a time
 //                           packetizer per window
 //
@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "link.h"
+
 namespace hermes::pipeline {
 
 struct Stats {
@@ -23,13 +25,12 @@ struct Stats {
   std::atomic<uint32_t> packets{0};         // LIVE packets built
   std::atomic<uint32_t> packets_dropped{0}; // packet queue full: oldest dropped
   std::atomic<uint32_t> packets_sent{0};    // handed to the link
+  std::atomic<uint32_t> packets_unsent{0};  // link down or refused: lost
 };
 
-// Sends one packet; returns false if the link refused it. Until #11 the default only counts.
-using SendFn = bool (*)(const uint8_t* packet, size_t len);
-
-// Starts the tasks (once). The frames come from the simulated CAN bus until can_source (#12).
-void start(SendFn send = nullptr);
+// Starts the tasks (once). Packets go to `link`; with none they are built and counted only. The
+// frames come from the simulated CAN bus until can_source (#12).
+void start(Link* link);
 
 const Stats& stats();
 

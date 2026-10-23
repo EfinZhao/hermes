@@ -42,7 +42,7 @@ float param_default(uint16_t id, float fallback) {
 }
 
 Stats g_stats;
-SendFn g_send = nullptr;
+Link* g_link = nullptr;
 QueueHandle_t g_frames = nullptr;
 QueueHandle_t g_packets = nullptr;
 
@@ -61,8 +61,6 @@ struct Stages {
   SimCanSource sim;
 };
 Stages* g = nullptr;
-
-bool count_only(const uint8_t*, size_t) { return true; }
 
 // Never blocks: a full queue loses its oldest packet to make room.
 void queue_packet(const uint8_t* data, size_t len) {
@@ -110,18 +108,23 @@ void process_task(void*) {
 void send_task(void*) {
   while (true) {
     if (xQueueReceive(g_packets, &g_sending, portMAX_DELAY) != pdTRUE) continue;
-    if (g_send(g_sending.data, g_sending.len)) ++g_stats.packets_sent;
+    if (g_link == nullptr) continue;  // no network: built and counted only
+    if (g_link->send(g_sending.data, g_sending.len)) {
+      ++g_stats.packets_sent;
+    } else {
+      ++g_stats.packets_unsent;  // link down or refused; LIVE data is fire-and-forget
+    }
     if (kSlowSenderMs) vTaskDelay(pdMS_TO_TICKS(kSlowSenderMs));
   }
 }
 
 }  // namespace
 
-void start(SendFn send) {
+void start(Link* link) {
   if (g_frames != nullptr) return;
   static Stages stages;  // constructed here, on the first call, inside a task
   g = &stages;
-  g_send = send ? send : count_only;
+  g_link = link;
   g_frames = xQueueCreate(kFrameQueueDepth, sizeof(CanFrame));
   g_packets = xQueueCreate(kPacketQueueDepth, sizeof(PacketBuf));
   configASSERT(g_frames && g_packets);

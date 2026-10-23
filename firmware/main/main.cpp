@@ -1,5 +1,5 @@
-// Firmware entry point: checks the packet code, starts the pipeline (pipeline.h), then reports its
-// counters every 5 s.
+// Firmware entry point: checks the packet code, brings up the network and the UDP link, starts the
+// pipeline (pipeline.h), then reports its counters every 5 s.
 #include <cinttypes>
 #include <cstring>
 
@@ -7,11 +7,19 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "link_udp.h"
+#include "network.h"
 #include "packet.h"
 #include "pipeline.h"
 #include "registry_gen.h"
+#include "sdkconfig.h"
 
 static const char* TAG = "hermes";
+static hermes::UdpLink* g_link = nullptr;
+
+static void on_network(bool up) {
+  if (g_link) g_link->set_up(up);
+}
 
 // The host tests check packet.cpp against every golden packet; this repeats the two smallest
 // checks on the chip itself, in case its compiler or CPU disagrees with the laptop's.
@@ -39,14 +47,25 @@ extern "C" void app_main(void) {
   } else {
     ESP_LOGE(TAG, "packet self-test FAILED: this build would send packets receivers reject");
   }
-  hermes::pipeline::start();
+  static hermes::UdpLink link(CONFIG_HERMES_DEST_IP, CONFIG_HERMES_DEST_PORT, CONFIG_HERMES_LOCAL_PORT);
+  hermes::Link* out = nullptr;
+  if (hermes::network::start(on_network)) {
+    if (link.open()) {
+      g_link = &link;
+      out = &link;
+      ESP_LOGI(TAG, "sending LIVE packets to %s:%d", CONFIG_HERMES_DEST_IP, CONFIG_HERMES_DEST_PORT);
+    } else {
+      ESP_LOGE(TAG, "cannot open UDP link to %s:%d", CONFIG_HERMES_DEST_IP, CONFIG_HERMES_DEST_PORT);
+    }
+  }
+  hermes::pipeline::start(out);
   const auto& s = hermes::pipeline::stats();
   while (true) {
     vTaskDelay(pdMS_TO_TICKS(5000));
     ESP_LOGI(TAG,
              "uptime %" PRIu32 " ms: %" PRIu32 " frames (%" PRIu32 " dropped), %" PRIu32 " samples, %" PRIu32
-             " windows, %" PRIu32 " packets (%" PRIu32 " dropped, %" PRIu32 " sent)",
+             " windows, %" PRIu32 " packets (%" PRIu32 " dropped, %" PRIu32 " sent, %" PRIu32 " unsent)",
              hermes::now_ms(), s.frames.load(), s.frames_dropped.load(), s.samples.load(), s.windows.load(),
-             s.packets.load(), s.packets_dropped.load(), s.packets_sent.load());
+             s.packets.load(), s.packets_dropped.load(), s.packets_sent.load(), s.packets_unsent.load());
   }
 }
