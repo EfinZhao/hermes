@@ -9,12 +9,15 @@ Checked against: `msgcodec.py` (`tests/golden/`), the firmware's `packet.cpp` (`
 | `data.json`, `raw_can.json`, `config.json`, `ack.json` | Valid packets of each message type |
 | `crc32.json` | CRC-32 (IEEE) test vectors, including `"123456789"` = `0xcbf43926` |
 | `invalid.json` | Packets a decoder must reject, with the reason |
+| `can_extract.json` | CAN signal extraction and range clamping, for the firmware translator (not a packet format) |
 
 ## Case kinds
 - `encode`: one packet built from `params` (header values) and `records`. An encoder given these must output `packets[0].hex`.
 - `packetize`: `items` (samples with absolute times) fed to a packetizer with `params`
   (`max_packet_bytes`, `start_seq`, `flags`) must give exactly `packets`, in order. Items are sorted by time (equal times keep their order), split to fit, and `base_ms` is the first record's time.
 - `crc32`: `crc32` is the CRC-32 of the bytes in `input_hex`.
+- `extract`: reading `signal` (DBC numbering: `start_bit`, `length`, `byte_order`, `signed`, `scale`, `offset`, optional `mux` selector in the same byte order) out of the frame bytes `data` gives `result`: `value` (the double `raw * scale + offset`) and `value_bits` (that value as float32), or `error` `too_short` / `mux_mismatch`.
+- `quality`: clamping `value` to `[min, max]` gives `result.value_bits` and `result.quality` (`4` = CLAMPED).
 - `invalid`: a decoder must reject `hex`. `error` is one of `too_short`, `bad_magic`, `unsupported_format_version`, `length_mismatch`, `crc_mismatch`, `record_count_mismatch`.
 
 ## Fields
