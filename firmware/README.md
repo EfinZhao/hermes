@@ -1,12 +1,16 @@
 # firmware
 
-The ESP32 side of hermes, in C++ on ESP-IDF. Right now it boots, checks its packet code against the spec example, and runs the whole pipeline on a simulated CAN bus: frames are translated into channel values, batched every 100 ms and built into LIVE packets. The packets aren't sent anywhere yet; the link (#11) and the real CAN source (#12) come next.
+The ESP32 side of hermes, in C++ on ESP-IDF. Right now it boots, checks its packet code against the spec example, joins the network, and runs the whole pipeline on a simulated CAN bus: frames are translated into channel values, batched every 100 ms, built into LIVE packets and sent over UDP to `tools/receiver`. The real CAN source (#12) comes next.
 
 | Path | What it is |
 |---|---|
 | `CMakeLists.txt`, `sdkconfig.defaults` | The ESP-IDF project. `sdkconfig.defaults` holds the settings we chose (esp32 target, 1 ms FreeRTOS tick); the full `sdkconfig` is generated at build time and git-ignored. |
+| `sdkconfig.qemu` | Extra settings for running in QEMU with networking (see below). |
 | `main/main.cpp` | `app_main`, the entry point: self-test, start the pipeline, log its counters every 5 s. |
 | `main/pipeline.h`, `main/pipeline.cpp` | The FreeRTOS tasks and queues that join the stages (see below). |
+| `main/link.h` | The interface a team implements for its radio: `up()`, `send()` one packet, `receive()` one packet. |
+| `main/link_udp.*`, `main/link_loopback.*` | UDP over BSD sockets (the demo link; also builds on a laptop), and an in-memory link for tests. |
+| `main/network.*`, `main/Kconfig.projbuild` | Brings up Wi-Fi, QEMU Ethernet or nothing, as chosen in `idf.py menuconfig` > hermes. |
 | `main/clock.h`, `main/clock.cpp` | `hermes::now_ms()`: milliseconds since boot, the one clock every timestamp comes from. |
 | `main/packet.h`, `main/packet.cpp` | The packet format: `encode()` writes a packet into a buffer, `decode()` checks one and reads its header, then `data_record()` etc. read the records. Plain functions, no heap, no exceptions. |
 | `main/translator.h`, `main/translator.cpp` | CAN frame in, channel samples out: finds the frame's signals in `registry_gen.h`, extracts and scales each one, clamps it to the channel's range. |
@@ -39,6 +43,19 @@ idf.py build                      # first build takes a few minutes
 idf.py -p PORT flash monitor      # PORT is e.g. /dev/cu.usbserial-0001; Ctrl-] leaves the monitor
 ```
 
+### Sending to the laptop
+
+Run `idf.py menuconfig`, open **hermes**, and set:
+
+| Setting | Default | |
+|---|---|---|
+| Network | Wi-Fi station | or QEMU Ethernet (emulator only), or None |
+| Wi-Fi network name / password | empty | the car's or bench's Wi-Fi; an empty password means an open network |
+| Receiver IPv4 address | `255.255.255.255` | the laptop's address. The default broadcasts, which needs no address but is never retried by Wi-Fi, so expect more loss |
+| Receiver UDP port | `5005` | the same as `tools/receiver` |
+
+These go into `sdkconfig`, which is git-ignored, so the Wi-Fi password never reaches the repo. Then flash, and on the laptop (same network) run `uv run python tools/receiver/receiver.py`.
+
 To change a setting, run `idf.py menuconfig`, then copy the changed line into `sdkconfig.defaults` so it survives a clean checkout. A different chip needs `idf.py set-target <chip>` and a matching `CONFIG_IDF_TARGET` line.
 
 ### Without a board
@@ -51,6 +68,15 @@ idf.py qemu monitor
 ```
 
 You should see `device 20, registry v…`, `packet self-test passed`, `pipeline: started`, and every 5 s a line of counters (`150 frames (0 dropped), 300 samples, 50 windows, 50 packets ...`). The self-test encodes the spec's example packet and the CRC check value on the chip itself, in case its compiler disagrees with the laptop's.
+
+With networking, QEMU sends to the receiver on this laptop (QEMU's user network shows the laptop as `10.0.2.2`). Use a separate build folder so the normal `sdkconfig` is left alone:
+
+```
+uv run python tools/receiver/receiver.py                      # terminal 1, repo root
+idf.py -B build-qemu -DSDKCONFIG=build-qemu/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qemu" qemu monitor   # terminal 2, firmware/
+```
+
+The receiver prints the six demo channels ten times a second. The same check runs as a test: `HERMES_QEMU=1 uv run pytest tests/firmware/test_qemu_end_to_end.py` (about a minute).
 
 Editors: after one build, point your C/C++ extension at `firmware/build/compile_commands.json` so it finds the ESP-IDF headers.
 
@@ -111,14 +137,14 @@ The results match `msgcodec.extract_channel` and `apply_quality` bit for bit. Bo
 ## The pipeline
 
 ```
-source task ──frames──> process task ──packets──> send task ──> link (#11)
+source task ──frames──> process task ──packets──> send task ──> Link (UDP)
 (sim CAN, later TWAI)   translator, LIVE stream,   one packet at a time
                         packetizer per window
 ```
 
 - **source** (priority 10, core 1) reads frames and puts them on a 256-frame queue. It never waits: if the queue is full the frame is dropped and counted.
 - **process** (priority 8, core 1) translates each frame, adds the samples to the LIVE stream, and at the end of every `batch_window_ms` (registry param 1) builds that window's packets with `max_packet_bytes` (param 2).
-- **send** (priority 5, core 0, where Wi-Fi runs) takes packets off a 16-packet queue and hands them to the link. If the link is slow and the queue fills up, the oldest packet is dropped, so a slow link costs old packets, never CAN frames.
+- **send** (priority 5, core 0, where Wi-Fi runs) takes packets off a 16-packet queue and hands them to the link. If the link is slow and the queue fills up, the oldest packet is dropped, so a slow link costs old packets, never CAN frames. While the link is down (no Wi-Fi yet) packets are counted as unsent and dropped: LIVE data is fire-and-forget.
 
 `app_main` logs every counter every 5 s. To watch a slow link in action, build with the test hook in a separate build folder:
 
