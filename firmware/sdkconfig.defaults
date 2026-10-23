@@ -1,0 +1,6 @@
+# Settings applied when sdkconfig is first created. sdkconfig itself is generated and git-ignored;
+# change settings here (or with `idf.py menuconfig`, then copy the line here).
+CONFIG_IDF_TARGET="esp32"
+
+# 1 ms FreeRTOS tick (default 10 ms), so task delays and the 100 ms batch window are accurate to 1 ms.
+CONFIG_FREERTOS_HZ=1000
