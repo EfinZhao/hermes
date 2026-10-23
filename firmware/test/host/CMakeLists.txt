@@ -6,6 +6,11 @@ cmake_minimum_required(VERSION 3.22)
 project(hermes_host_tests CXX)
 
 set(CMAKE_CXX_STANDARD 17)
+# Optimized like the firmware (-O2), so the tests see what optimization does to the code, e.g. fused
+# multiply-add, which only appears at -O1 and above.
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(FetchContent)
@@ -26,10 +31,13 @@ set(MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../../main)
 add_executable(host_tests
   test_clock.cpp
   test_packet.cpp
+  test_translator.cpp
   ${MAIN}/clock.cpp
-  ${MAIN}/packet.cpp)
+  ${MAIN}/packet.cpp
+  ${MAIN}/translator.cpp)
 target_include_directories(host_tests PRIVATE ${MAIN})
-target_compile_options(host_tests PRIVATE -Wall -Wextra -Werror)
+# -ffp-contract=off: no fused multiply-add, so `raw * scale + offset` rounds like Python (and the ESP32 build).
+target_compile_options(host_tests PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
 target_compile_definitions(host_tests PRIVATE GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../../messaging/golden")
 target_link_libraries(host_tests PRIVATE GTest::gtest_main nlohmann_json::nlohmann_json)
 
