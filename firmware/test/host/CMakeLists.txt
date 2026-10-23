@@ -38,6 +38,7 @@ add_executable(host_tests
   test_translator.cpp
   ${MAIN}/clock.cpp
   ${MAIN}/link_loopback.cpp
+  ${MAIN}/link_udp.cpp
   ${MAIN}/packet.cpp
   ${MAIN}/packetizer.cpp
   ${MAIN}/stream.cpp
@@ -51,4 +52,4 @@ target_link_libraries(host_tests PRIVATE GTest::gtest_main nlohmann_json::nlohma
 
 enable_testing()
 include(GoogleTest)
-gtest_discover_tests(host_tests)
+gtest_discover_tests(host_tests PROPERTIES TIMEOUT 30)  # a hung test fails instead of blocking
