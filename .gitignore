@@ -6,7 +6,7 @@ messaging/registry_archive/*
 !messaging/registry_archive/README.md
 
 # ESP-IDF build output and generated config (settings live in firmware/sdkconfig.defaults)
-firmware/build/
+firmware/build*/
 firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/managed_components/

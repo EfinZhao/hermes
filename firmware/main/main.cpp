@@ -1,5 +1,5 @@
-// Firmware entry point. For now it only proves the project builds, boots and keeps time; the tasks
-// (CAN source, translator, packetizer, sender) are wired here in #10.
+// Firmware entry point: checks the packet code, starts the pipeline (pipeline.h), then reports its
+// counters every 5 s.
 #include <cinttypes>
 #include <cstring>
 
@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "packet.h"
+#include "pipeline.h"
 #include "registry_gen.h"
 
 static const char* TAG = "hermes";
@@ -38,8 +39,14 @@ extern "C" void app_main(void) {
   } else {
     ESP_LOGE(TAG, "packet self-test FAILED: this build would send packets receivers reject");
   }
+  hermes::pipeline::start();
+  const auto& s = hermes::pipeline::stats();
   while (true) {
-    ESP_LOGI(TAG, "uptime %" PRIu32 " ms", hermes::now_ms());
-    vTaskDelay(pdMS_TO_TICKS(1000));
+    vTaskDelay(pdMS_TO_TICKS(5000));
+    ESP_LOGI(TAG,
+             "uptime %" PRIu32 " ms: %" PRIu32 " frames (%" PRIu32 " dropped), %" PRIu32 " samples, %" PRIu32
+             " windows, %" PRIu32 " packets (%" PRIu32 " dropped, %" PRIu32 " sent)",
+             hermes::now_ms(), s.frames.load(), s.frames_dropped.load(), s.samples.load(), s.windows.load(),
+             s.packets.load(), s.packets_dropped.load(), s.packets_sent.load());
   }
 }
