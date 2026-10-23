@@ -31,9 +31,11 @@ set(MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../../main)
 add_executable(host_tests
   test_clock.cpp
   test_packet.cpp
+  test_packetizer.cpp
   test_translator.cpp
   ${MAIN}/clock.cpp
   ${MAIN}/packet.cpp
+  ${MAIN}/packetizer.cpp
   ${MAIN}/translator.cpp)
 target_include_directories(host_tests PRIVATE ${MAIN})
 # -ffp-contract=off: no fused multiply-add, so `raw * scale + offset` rounds like Python (and the ESP32 build).
