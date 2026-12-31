@@ -1,0 +1,1828 @@
+{
+  "description": "CAN signal extraction (DBC bit numbering) and range clamping, as msgcodec.extract_channel and apply_quality compute them. The firmware translator must give the same results.",
+  "format_version": 1,
+  "magic": "0x4d48",
+  "header_bytes": 20,
+  "footer_bytes": 4,
+  "cases": [
+    {
+      "name": "intel_byte",
+      "description": "One whole byte, Intel.",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 8, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "ab",
+      "result": {"value": 171.0, "value_bits": "0x432b0000"}
+    },
+    {
+      "name": "motorola_16",
+      "description": "M130 style: start bit 7, 16 bits, Motorola. 0x1f40 = 8000.",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 16, "byte_order": "big_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "1f40000000000000",
+      "result": {"value": 8000.0, "value_bits": "0x45fa0000"}
+    },
+    {
+      "name": "intel_16",
+      "description": "16 bits, Intel. 0x1f40 = 8000.",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 16, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "401f",
+      "result": {"value": 8000.0, "value_bits": "0x45fa0000"}
+    },
+    {
+      "name": "intel_signed_negative",
+      "description": "12-bit signed Intel all ones = -1, then scale and offset.",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 12, "byte_order": "little_endian", "signed": true, "scale": 0.5, "offset": 10.0},
+      "data": "ff0f",
+      "result": {"value": 9.5, "value_bits": "0x41180000"}
+    },
+    {
+      "name": "motorola_signed_min",
+      "description": "8-bit signed Motorola 0x80 = -128.",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 8, "byte_order": "big_endian", "signed": true, "scale": 1.0, "offset": 0.0},
+      "data": "80",
+      "result": {"value": -128.0, "value_bits": "0xc3000000"}
+    },
+    {
+      "name": "one_bit",
+      "description": "A single Intel bit (bit 13).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 1, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "0020",
+      "result": {"value": 1.0, "value_bits": "0x3f800000"}
+    },
+    {
+      "name": "intel_crosses_bytes",
+      "description": "Intel, start bit 4, 12 bits.",
+      "kind": "extract",
+      "signal": {"start_bit": 4, "length": 12, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "f05a",
+      "result": {"value": 1455.0, "value_bits": "0x44b5e000"}
+    },
+    {
+      "name": "motorola_crosses_bytes",
+      "description": "Motorola, start bit 3, 10 bits.",
+      "kind": "extract",
+      "signal": {"start_bit": 3, "length": 10, "byte_order": "big_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "0fc0",
+      "result": {"value": 1008.0, "value_bits": "0x447c0000"}
+    },
+    {
+      "name": "intel_64_unsigned",
+      "description": "All 64 bits Intel, unsigned, all ones.",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 64, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "ffffffffffffffff",
+      "result": {"value": 1.8446744073709552e+19, "value_bits": "0x5f800000"}
+    },
+    {
+      "name": "motorola_64_signed",
+      "description": "All 64 bits Motorola, signed, smallest value.",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 64, "byte_order": "big_endian", "signed": true, "scale": 1.0, "offset": 0.0},
+      "data": "8000000000000000",
+      "result": {"value": -9.223372036854776e+18, "value_bits": "0xdf000000"}
+    },
+    {
+      "name": "scale_and_offset",
+      "description": "Coolant style: raw 0x7d * 1 - 40 = 85.",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 8, "byte_order": "big_endian", "signed": false, "scale": 1.0, "offset": -40.0},
+      "data": "7d",
+      "result": {"value": 85.0, "value_bits": "0x42aa0000"}
+    },
+    {
+      "name": "decimal_scale",
+      "description": "Battery style: raw 0x8c * 0.1 = 14.0 (as a double, then float32).",
+      "kind": "extract",
+      "signal": {"start_bit": 47, "length": 8, "byte_order": "big_endian", "signed": false, "scale": 0.1, "offset": 0.0},
+      "data": "00000000008c",
+      "result": {"value": 14.0, "value_bits": "0x41600000"}
+    },
+    {
+      "name": "too_short_intel",
+      "description": "Byte 7 needed, frame has 7 bytes.",
+      "kind": "extract",
+      "signal": {"start_bit": 56, "length": 8, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "00000000000000",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "too_short_motorola",
+      "description": "Two bytes needed, frame has one.",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 16, "byte_order": "big_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "12",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "too_short_empty",
+      "description": "A frame with no data.",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 1, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "mux_match",
+      "description": "E888 style: selector byte 0 = 3 selects this signal.",
+      "kind": "extract",
+      "signal": {"start_bit": 8, "length": 16, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "mux": {"start_bit": 0, "length": 8, "value": 3},
+      "data": "0334120000000000",
+      "result": {"value": 4660.0, "value_bits": "0x4591a000"}
+    },
+    {
+      "name": "mux_mismatch",
+      "description": "Selector byte 0 = 4: another signal's frame.",
+      "kind": "extract",
+      "signal": {"start_bit": 8, "length": 16, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "mux": {"start_bit": 0, "length": 8, "value": 3},
+      "data": "0434120000000000",
+      "result": {"error": "mux_mismatch"}
+    },
+    {
+      "name": "mux_motorola",
+      "description": "Motorola selector (same byte order as the signal).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 16, "byte_order": "big_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "mux": {"start_bit": 7, "length": 8, "value": 2},
+      "data": "0212340000000000",
+      "result": {"value": 4660.0, "value_bits": "0x4591a000"}
+    },
+    {
+      "name": "random_000",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 12, "length": 20, "byte_order": "big_endian", "signed": false, "scale": 7.442607481394212, "offset": 145.8813384984437},
+      "data": "0dd2",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_001",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 16, "length": 8, "byte_order": "big_endian", "signed": true, "scale": 0.25, "offset": 100.0},
+      "data": "e6d26a66a2aba8da",
+      "result": {"value": 112.75, "value_bits": "0x42e18000"}
+    },
+    {
+      "name": "random_002",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 10, "length": 40, "byte_order": "little_endian", "signed": true, "scale": 0.001, "offset": -0.5},
+      "data": "7c1167302a618191",
+      "result": {"value": 379207817.168, "value_bits": "0x4db4d204"}
+    },
+    {
+      "name": "random_003",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 12, "byte_order": "little_endian", "signed": false, "scale": 8.11375499119531, "offset": -273.15},
+      "data": "7770791c06998f46",
+      "result": {"value": 18307.34892983726, "value_bits": "0x468f06b3"}
+    },
+    {
+      "name": "random_004",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 63, "byte_order": "little_endian", "signed": true, "scale": 0.25, "offset": 344.5359428194904},
+      "data": "cdea1b543ce9aa06",
+      "result": {"value": 1.2011318889670146e+17, "value_bits": "0x5bd55d28"}
+    },
+    {
+      "name": "random_005",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 42, "length": 7, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": 0.0},
+      "data": "160d6370",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_006",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 3, "length": 12, "byte_order": "big_endian", "signed": true, "scale": 8.510889808322812, "offset": -0.5},
+      "data": "459f40d68c37c632",
+      "result": {"value": 12246.670434176527, "value_bits": "0x463f5aaf"}
+    },
+    {
+      "name": "random_007",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 12, "length": 16, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": -40.0},
+      "data": "c7472ae5f9015b60",
+      "result": {"value": 7299.5, "value_bits": "0x45e41c00"}
+    },
+    {
+      "name": "random_008",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 12, "length": 40, "byte_order": "little_endian", "signed": false, "scale": 0.5, "offset": -585.9480892942613},
+      "data": "984932028d1fc6bf",
+      "result": {"value": 210393108296.0519, "value_bits": "0x5243f1a0"}
+    },
+    {
+      "name": "random_009",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 12, "length": 40, "byte_order": "little_endian", "signed": false, "scale": -8.66780704592921, "offset": 100.0},
+      "data": "6c0523ae075b8e96",
+      "result": {"value": -8550864062401.337, "value_bits": "0xd4f8dce7"}
+    },
+    {
+      "name": "random_010",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 5, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 0.001, "offset": -40.0},
+      "data": "28b890e21946",
+      "result": {"value": -39.999, "value_bits": "0xc21ffefa"}
+    },
+    {
+      "name": "random_011",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 40, "byte_order": "little_endian", "signed": true, "scale": 3.0517578125e-05, "offset": 0.0},
+      "data": "fba3756695e6acc2",
+      "result": {"value": -13972244.718902588, "value_bits": "0xcb553315"}
+    },
+    {
+      "name": "random_012",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 17, "length": 32, "byte_order": "big_endian", "signed": true, "scale": 9.551971121317706, "offset": 497.2398850322163},
+      "data": "bc0a3cf47a489703",
+      "result": {"value": 9794722250.932318, "value_bits": "0x5011f3e6"}
+    },
+    {
+      "name": "random_013",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 18, "length": 32, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": -40.0},
+      "data": "dde57ec8c694972a",
+      "result": {"value": 3845239287.0, "value_bits": "0x4f6531b2"}
+    },
+    {
+      "name": "random_014",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 16, "length": 32, "byte_order": "little_endian", "signed": false, "scale": 3.0517578125e-05, "offset": -40.0},
+      "data": "f842b5a7483f8913",
+      "result": {"value": 32361.31021118164, "value_bits": "0x46fcd29f"}
+    },
+    {
+      "name": "random_015",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 22, "length": 40, "byte_order": "little_endian", "signed": false, "scale": 8.755077705649658, "offset": -40.0},
+      "data": "8c0c",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_016",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 43, "length": 12, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": -509.2395693561718},
+      "data": "a22b4a878431439b",
+      "result": {"value": -347.7395693561718, "value_bits": "0xc3addeaa"}
+    },
+    {
+      "name": "random_017",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 5, "length": 2, "byte_order": "little_endian", "signed": false, "scale": 3.0517578125e-05, "offset": 100.0},
+      "data": "c830449fd657e9e2",
+      "result": {"value": 100.00006103515625, "value_bits": "0x42c80008"}
+    },
+    {
+      "name": "random_018",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 22, "length": 10, "byte_order": "little_endian", "signed": false, "scale": -6.201282709651754, "offset": -273.15},
+      "data": "3c61e4cdef229c3a",
+      "result": {"value": -5376.805670043394, "value_bits": "0xc5a80672"}
+    },
+    {
+      "name": "random_019",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 26, "length": 24, "byte_order": "big_endian", "signed": true, "scale": 0.00390625, "offset": -273.15},
+      "data": "dff230ba7d5ebe95",
+      "result": {"value": 20122.68984375, "value_bits": "0x469d3561"}
+    },
+    {
+      "name": "random_020",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 18, "length": 40, "byte_order": "little_endian", "signed": false, "scale": 0.5, "offset": 23.73465771174233},
+      "data": "215b",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_021",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 35, "length": 8, "byte_order": "big_endian", "signed": false, "scale": 7.52297288442432, "offset": -0.5},
+      "data": "2d62e2e3d0165958",
+      "result": {"value": 7.02297288442432, "value_bits": "0x40e0bc32"}
+    },
+    {
+      "name": "random_022",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 64, "byte_order": "big_endian", "signed": false, "scale": 3.0517578125e-05, "offset": 0.0},
+      "data": "0c920f82b7869dcd",
+      "result": {"value": 27642929966861.234, "value_bits": "0x55c920f8"}
+    },
+    {
+      "name": "random_023",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 1, "length": 32, "byte_order": "big_endian", "signed": false, "scale": 1.0, "offset": -0.5},
+      "data": "5b507524e1d71500",
+      "result": {"value": 3558689079.5, "value_bits": "0x4f541d49"}
+    },
+    {
+      "name": "random_024",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 11, "length": 40, "byte_order": "big_endian", "signed": false, "scale": -4.269790684718986, "offset": 696.4664587174416},
+      "data": "ed97a835e4604c3c",
+      "result": {"value": -2246721175562.359, "value_bits": "0xd402c6c1"}
+    },
+    {
+      "name": "random_025",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 25, "length": 12, "byte_order": "little_endian", "signed": false, "scale": 0.01, "offset": -40.0},
+      "data": "003f1a72",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_026",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 43, "length": 20, "byte_order": "little_endian", "signed": true, "scale": 0.0625, "offset": -0.5},
+      "data": "43a31b052ff35a4b",
+      "result": {"value": -26954.625, "value_bits": "0xc6d29540"}
+    },
+    {
+      "name": "random_027",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 18, "length": 10, "byte_order": "little_endian", "signed": true, "scale": 7.684664276181458, "offset": -273.15},
+      "data": "33579bee682b3c4f",
+      "result": {"value": -964.7697848563312, "value_bits": "0xc4713144"}
+    },
+    {
+      "name": "random_028",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 39, "length": 32, "byte_order": "big_endian", "signed": false, "scale": 0.25, "offset": 911.2764708547625},
+      "data": "0b850de400a392f0",
+      "result": {"value": 2680907.276470855, "value_bits": "0x4a23a12d"}
+    },
+    {
+      "name": "random_029",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 3, "length": 2, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "0a9dd78feb8f2bdb",
+      "result": {"value": 1.0, "value_bits": "0x3f800000"}
+    },
+    {
+      "name": "random_030",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 50, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 5.227498861542454, "offset": -273.15},
+      "data": "",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_031",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 40, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 0.1, "offset": 100.0},
+      "data": "dc35aa0d063c1175",
+      "result": {"value": 100.0, "value_bits": "0x42c80000"}
+    },
+    {
+      "name": "random_032",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 8, "length": 32, "byte_order": "little_endian", "signed": false, "scale": 0.00390625, "offset": 652.099357802465},
+      "data": "217d80e6ecff1614",
+      "result": {"value": 15526156.587639052, "value_bits": "0x4b6ce90d"}
+    },
+    {
+      "name": "random_033",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 23, "length": 7, "byte_order": "little_endian", "signed": false, "scale": 8.000643723918714, "offset": -0.5},
+      "data": "6e7d667a921443b1",
+      "result": {"value": 927.5746719745707, "value_bits": "0x4467e4c7"}
+    },
+    {
+      "name": "random_034",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 31, "byte_order": "little_endian", "signed": true, "scale": 0.5, "offset": -0.5},
+      "data": "3cb865914b5b1e77",
+      "result": {"value": 145939485.5, "value_bits": "0x4d0b2dc2"}
+    },
+    {
+      "name": "random_035",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 0.001, "offset": 0.0},
+      "data": "ea8b741ede7f91",
+      "result": {"value": 0.0, "value_bits": "0x00000000"}
+    },
+    {
+      "name": "random_036",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 31, "length": 24, "byte_order": "little_endian", "signed": false, "scale": -3.0274040264777557, "offset": -145.87171866046276},
+      "data": "2168686ffeefa64c",
+      "result": {"value": -15450841.390098851, "value_bits": "0xcb6bc2d9"}
+    },
+    {
+      "name": "random_037",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 3, "length": 7, "byte_order": "little_endian", "signed": true, "scale": 0.01, "offset": 100.0},
+      "data": "6f18f7830137ec14",
+      "result": {"value": 100.13, "value_bits": "0x42c8428f"}
+    },
+    {
+      "name": "random_038",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 9, "length": 10, "byte_order": "big_endian", "signed": false, "scale": 0.001, "offset": 100.0},
+      "data": "0eaf68838ea06f74",
+      "result": {"value": 100.872, "value_bits": "0x42c9be77"}
+    },
+    {
+      "name": "random_039",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 1, "length": 20, "byte_order": "big_endian", "signed": true, "scale": 0.4869744534632936, "offset": 100.0},
+      "data": "add7a7bd292dcaf2",
+      "result": {"value": 235295.99968698077, "value_bits": "0x4865c800"}
+    },
+    {
+      "name": "random_040",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 19, "length": 7, "byte_order": "big_endian", "signed": true, "scale": 1.0, "offset": -726.6555317016372},
+      "data": "3c0c6c",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_041",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 62, "length": 2, "byte_order": "big_endian", "signed": true, "scale": 0.001, "offset": -40.0},
+      "data": "c937eb816819a3c9",
+      "result": {"value": -40.002, "value_bits": "0xc220020c"}
+    },
+    {
+      "name": "random_042",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 48, "byte_order": "little_endian", "signed": false, "scale": 8.582305704347316, "offset": -40.0},
+      "data": "7da0300b600215ac",
+      "result": {"value": 831947186851057.2, "value_bits": "0x583d29b3"}
+    },
+    {
+      "name": "random_043",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 6, "length": 31, "byte_order": "little_endian", "signed": false, "scale": 0.001, "offset": -40.0},
+      "data": "859af29134a72575",
+      "result": {"value": 1380396.5860000001, "value_bits": "0x49a88165"}
+    },
+    {
+      "name": "random_044",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 36, "length": 16, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 338.8204970285369},
+      "data": "6ec33c6a2ee0cef6",
+      "result": {"value": 61268.82049702854, "value_bits": "0x476f54d2"}
+    },
+    {
+      "name": "random_045",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 17, "length": 16, "byte_order": "little_endian", "signed": true, "scale": -8.265665692226396, "offset": -40.0},
+      "data": "f71de97f2fc4",
+      "result": {"value": 135483.85468974398, "value_bits": "0x48044ef7"}
+    },
+    {
+      "name": "random_046",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 16, "length": 32, "byte_order": "big_endian", "signed": false, "scale": 0.001, "offset": 0.0},
+      "data": "147e420f374184f3",
+      "result": {"value": 127639.746, "value_bits": "0x47f94bdf"}
+    },
+    {
+      "name": "random_047",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 23, "length": 12, "byte_order": "little_endian", "signed": true, "scale": 0.01, "offset": 0.0},
+      "data": "6239b5eff0a719a3",
+      "result": {"value": 4.79, "value_bits": "0x409947ae"}
+    },
+    {
+      "name": "random_048",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 2, "length": 8, "byte_order": "little_endian", "signed": false, "scale": 9.043917788716168, "offset": 380.6975149037155},
+      "data": "e15c23e24064a2dc",
+      "result": {"value": 887.1569110718209, "value_bits": "0x445dca0b"}
+    },
+    {
+      "name": "random_049",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 5, "length": 32, "byte_order": "big_endian", "signed": true, "scale": 0.00390625, "offset": -0.5},
+      "data": "4b9ab286227bc7ff",
+      "result": {"value": 3041993.59375, "value_bits": "0x4a39ab26"}
+    },
+    {
+      "name": "random_050",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 61, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 0.0625, "offset": -0.5},
+      "data": "b976c928f0a169e0",
+      "result": {"value": -0.4375, "value_bits": "0xbee00000"}
+    },
+    {
+      "name": "random_051",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 7, "byte_order": "little_endian", "signed": false, "scale": 5.774246283987752, "offset": -0.5},
+      "data": "5edaca4a99479294",
+      "result": {"value": 496.0851804229467, "value_bits": "0x43f80ae7"}
+    },
+    {
+      "name": "random_052",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 47, "length": 12, "byte_order": "little_endian", "signed": true, "scale": 0.25, "offset": 640.1593042424104},
+      "data": "8c6d7baa3b0290f9",
+      "result": {"value": 840.1593042424104, "value_bits": "0x44520a32"}
+    },
+    {
+      "name": "random_053",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 47, "length": 16, "byte_order": "little_endian", "signed": true, "scale": 0.0625, "offset": -273.15},
+      "data": "70ab97e3284f8533",
+      "result": {"value": 1375.475, "value_bits": "0x44abef33"}
+    },
+    {
+      "name": "random_054",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 35, "length": 7, "byte_order": "little_endian", "signed": true, "scale": -0.35260079247508713, "offset": 100.0},
+      "data": "2b1611998c4f1055",
+      "result": {"value": 105.2890118871263, "value_bits": "0x42d293f9"}
+    },
+    {
+      "name": "random_055",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 3, "length": 20, "byte_order": "big_endian", "signed": true, "scale": 0.5, "offset": 100.0},
+      "data": "161f4413475409",
+      "result": {"value": 200710.0, "value_bits": "0x48440180"}
+    },
+    {
+      "name": "random_056",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 16, "byte_order": "big_endian", "signed": true, "scale": 0.01, "offset": -886.4098027122986},
+      "data": "8e914b3c9ed13c72",
+      "result": {"value": -1176.7998027122985, "value_bits": "0xc4931998"}
+    },
+    {
+      "name": "random_057",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 52, "length": 2, "byte_order": "big_endian", "signed": false, "scale": 4.166422292231829, "offset": 100.0},
+      "data": "0e1acab4cc59420f",
+      "result": {"value": 100.0, "value_bits": "0x42c80000"}
+    },
+    {
+      "name": "random_058",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 31, "byte_order": "little_endian", "signed": true, "scale": 0.5, "offset": 100.0},
+      "data": "e5809f7e3c3b528b",
+      "result": {"value": -11550505.5, "value_bits": "0xcb303f2a"}
+    },
+    {
+      "name": "random_059",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 38, "length": 20, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": -40.0},
+      "data": "288b13932a9b50ef",
+      "result": {"value": 174477.0, "value_bits": "0x482a6340"}
+    },
+    {
+      "name": "random_060",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 10, "length": 7, "byte_order": "little_endian", "signed": false, "scale": 7.158116647507349, "offset": -251.56686032517666},
+      "data": "762643f490b523",
+      "result": {"value": 270.9756549428598, "value_bits": "0x43877ce2"}
+    },
+    {
+      "name": "random_061",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 40, "length": 16, "byte_order": "little_endian", "signed": false, "scale": 0.5, "offset": 100.0},
+      "data": "04b7f251b90ce8e3",
+      "result": {"value": 29802.0, "value_bits": "0x46e8d400"}
+    },
+    {
+      "name": "random_062",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 1, "length": 63, "byte_order": "little_endian", "signed": false, "scale": 0.1, "offset": 100.0},
+      "data": "b343e25b48423b0b",
+      "result": {"value": 4.046567182948858e+16, "value_bits": "0x5b0fc350"}
+    },
+    {
+      "name": "random_063",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 32, "length": 24, "byte_order": "little_endian", "signed": false, "scale": 2.517913921965409, "offset": -40.0},
+      "data": "446efea3512afcd8",
+      "result": {"value": 41610766.27257776, "value_bits": "0x4c1ebb84"}
+    },
+    {
+      "name": "random_064",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 1, "length": 48, "byte_order": "big_endian", "signed": true, "scale": 0.00390625, "offset": 408.23826150715104},
+      "data": "168bc0b71b28e55b",
+      "result": {"value": -399697393565.53906, "value_bits": "0xd2ba1fa4"}
+    },
+    {
+      "name": "random_065",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 25, "length": 24, "byte_order": "little_endian", "signed": true, "scale": 1.0, "offset": -0.5},
+      "data": "",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_066",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 5, "length": 7, "byte_order": "little_endian", "signed": false, "scale": -0.20771736964446497, "offset": -40.0},
+      "data": "0d7ceaf0d50f2a99",
+      "result": {"value": -59.94086748586864, "value_bits": "0xc26fc373"}
+    },
+    {
+      "name": "random_067",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 27, "length": 24, "byte_order": "big_endian", "signed": false, "scale": 0.25, "offset": -40.0},
+      "data": "e9339cb090c787d5",
+      "result": {"value": 148214.0, "value_bits": "0x4810bd80"}
+    },
+    {
+      "name": "random_068",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 42, "length": 2, "byte_order": "little_endian", "signed": false, "scale": 0.1, "offset": -826.9500509043608},
+      "data": "c9a25bbdd9988bdf",
+      "result": {"value": -826.7500509043607, "value_bits": "0xc44eb001"}
+    },
+    {
+      "name": "random_069",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 16, "byte_order": "little_endian", "signed": false, "scale": 8.368312870180635, "offset": 100.0},
+      "data": "1c8f1f5738764a08",
+      "result": {"value": 135315.1993563787, "value_bits": "0x480424cd"}
+    },
+    {
+      "name": "random_070",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 44, "length": 10, "byte_order": "big_endian", "signed": true, "scale": 0.00390625, "offset": -40.0},
+      "data": "1985e0",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_071",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 40, "byte_order": "big_endian", "signed": false, "scale": 3.0517578125e-05, "offset": -0.5},
+      "data": "43ddbf5e37b8be9a",
+      "result": {"value": 15596273.241271973, "value_bits": "0x4b6dfaf1"}
+    },
+    {
+      "name": "random_072",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 29, "length": 24, "byte_order": "little_endian", "signed": false, "scale": -1.5461901577363317, "offset": 578.2109710354061},
+      "data": "932f280c562bb7da",
+      "result": {"value": -18781575.002551496, "value_bits": "0xcb8f4ac4"}
+    },
+    {
+      "name": "random_073",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 2, "byte_order": "little_endian", "signed": false, "scale": 0.001, "offset": 100.0},
+      "data": "54d839844887b03b",
+      "result": {"value": 100.003, "value_bits": "0x42c80189"}
+    },
+    {
+      "name": "random_074",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 26, "length": 16, "byte_order": "little_endian", "signed": true, "scale": 0.00390625, "offset": 100.0},
+      "data": "fff7d6d91a5aed3d",
+      "result": {"value": -21.2890625, "value_bits": "0xc1aa5000"}
+    },
+    {
+      "name": "random_075",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 26, "length": 16, "byte_order": "big_endian", "signed": true, "scale": 3.9055205259277557, "offset": 100.0},
+      "data": "55507d",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_076",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 36, "length": 16, "byte_order": "big_endian", "signed": true, "scale": 1.0, "offset": 361.97218154589154},
+      "data": "73399cff4cad5ede",
+      "result": {"value": 26323.97218154589, "value_bits": "0x46cda7f2"}
+    },
+    {
+      "name": "random_077",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 22, "length": 31, "byte_order": "big_endian", "signed": false, "scale": 3.0517578125e-05, "offset": 0.0},
+      "data": "d9bc003b22843793",
+      "result": {"value": 118.2696533203125, "value_bits": "0x42ec8a10"}
+    },
+    {
+      "name": "random_078",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 6, "length": 24, "byte_order": "big_endian", "signed": true, "scale": -9.433951195450836, "offset": -40.0},
+      "data": "7092d17fdaa8d047",
+      "result": {"value": 19075239.506080072, "value_bits": "0x4b918854"}
+    },
+    {
+      "name": "random_079",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 45, "length": 7, "byte_order": "big_endian", "signed": true, "scale": 1.0, "offset": 0.0},
+      "data": "3ac1c09f260df281",
+      "result": {"value": 27.0, "value_bits": "0x41d80000"}
+    },
+    {
+      "name": "random_080",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 21, "length": 12, "byte_order": "big_endian", "signed": false, "scale": 0.01, "offset": 594.2116631331533},
+      "data": "eeee92",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_081",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 4, "length": 40, "byte_order": "little_endian", "signed": true, "scale": -0.5958512279671133, "offset": 100.0},
+      "data": "2b3e17757b76c7a6",
+      "result": {"value": -265426219585.18542, "value_bits": "0xd277328b"}
+    },
+    {
+      "name": "random_082",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 42, "length": 16, "byte_order": "big_endian", "signed": true, "scale": 0.001, "offset": -273.15},
+      "data": "04b17e59927517e1",
+      "result": {"value": -296.962, "value_bits": "0xc3947b23"}
+    },
+    {
+      "name": "random_083",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 12, "length": 48, "byte_order": "little_endian", "signed": false, "scale": 0.5, "offset": -0.5},
+      "data": "56895ed94a237e43",
+      "result": {"value": 30722342963955.5, "value_bits": "0x55df88d3"}
+    },
+    {
+      "name": "random_084",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 3, "length": 32, "byte_order": "little_endian", "signed": true, "scale": 2.097807163709769, "offset": 399.2349083688355},
+      "data": "c9e545284a94dcca",
+      "result": {"value": 2429681715.6361804, "value_bits": "0x4f10d200"}
+    },
+    {
+      "name": "random_085",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 6, "length": 8, "byte_order": "little_endian", "signed": false, "scale": 0.01, "offset": -273.15},
+      "data": "a2746ed761",
+      "result": {"value": -271.04999999999995, "value_bits": "0xc3878666"}
+    },
+    {
+      "name": "random_086",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 3, "length": 24, "byte_order": "big_endian", "signed": true, "scale": 0.00390625, "offset": -40.0},
+      "data": "c7322d16cbc28441",
+      "result": {"value": 29434.81640625, "value_bits": "0x46e5f5a2"}
+    },
+    {
+      "name": "random_087",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 63, "byte_order": "big_endian", "signed": false, "scale": -5.309772636584434, "offset": -273.15},
+      "data": "119c38402a4ef471",
+      "result": {"value": -3.3689207633084334e+18, "value_bits": "0xde3b033e"}
+    },
+    {
+      "name": "random_088",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 9, "length": 8, "byte_order": "little_endian", "signed": false, "scale": 0.0625, "offset": -877.849605394617},
+      "data": "6c6f6b12c135f885",
+      "result": {"value": -866.412105394617, "value_bits": "0xc4589a60"}
+    },
+    {
+      "name": "random_089",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 64, "byte_order": "little_endian", "signed": true, "scale": 0.00390625, "offset": -0.5},
+      "data": "d6a3b28f7fc0a7d6",
+      "result": {"value": -1.1637503806164316e+16, "value_bits": "0xda2560fe"}
+    },
+    {
+      "name": "random_090",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 21, "length": 32, "byte_order": "big_endian", "signed": false, "scale": -8.848530453681738, "offset": 0.0},
+      "data": "0ba93fe90aa1fe88",
+      "result": {"value": -37950894699.32741, "value_bits": "0xd10d60cb"}
+    },
+    {
+      "name": "random_091",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 48, "byte_order": "little_endian", "signed": false, "scale": 0.1, "offset": -40.0},
+      "data": "f6e0ef81460ba301",
+      "result": {"value": 359956093396.7, "value_bits": "0x52a79e1c"}
+    },
+    {
+      "name": "random_092",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 38, "length": 7, "byte_order": "big_endian", "signed": false, "scale": 0.25, "offset": -157.9550901043183},
+      "data": "9d6638f84e795cd4",
+      "result": {"value": -138.4550901043183, "value_bits": "0xc30a7481"}
+    },
+    {
+      "name": "random_093",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 9, "length": 24, "byte_order": "little_endian", "signed": true, "scale": 9.166104241974754, "offset": -40.0},
+      "data": "0a775357fc2998fe",
+      "result": {"value": 26228758.122306515, "value_bits": "0x4bc81c0b"}
+    },
+    {
+      "name": "random_094",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 11, "length": 1, "byte_order": "little_endian", "signed": false, "scale": 0.01, "offset": -40.0},
+      "data": "6de3c5f47bfffae5",
+      "result": {"value": -40.0, "value_bits": "0xc2200000"}
+    },
+    {
+      "name": "random_095",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 58, "length": 1, "byte_order": "big_endian", "signed": true, "scale": 1e-06, "offset": -0.5},
+      "data": "eff8f9",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_096",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 18, "length": 10, "byte_order": "big_endian", "signed": false, "scale": -0.17626863565468653, "offset": 430.9637636179332},
+      "data": "e11889fc747437b5",
+      "result": {"value": 386.1915301616428, "value_bits": "0x43c11884"}
+    },
+    {
+      "name": "random_097",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 12, "length": 31, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": -40.0},
+      "data": "4005df494c9f0d08",
+      "result": {"value": 1959042504.0, "value_bits": "0x4ee9893c"}
+    },
+    {
+      "name": "random_098",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 19, "length": 24, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": 0.0},
+      "data": "37268d7a54dc08c6",
+      "result": {"value": 7066278.5, "value_bits": "0x4ad7a54d"}
+    },
+    {
+      "name": "random_099",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 7, "byte_order": "big_endian", "signed": false, "scale": 0.6774911552225724, "offset": -0.5},
+      "data": "df476c8eb23a1a29",
+      "result": {"value": 54.37678357302836, "value_bits": "0x425981d4"}
+    },
+    {
+      "name": "random_100",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 21, "length": 32, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": 281.53248471463803},
+      "data": "4cf84d",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_101",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 9, "length": 2, "byte_order": "little_endian", "signed": true, "scale": 0.00390625, "offset": -0.5},
+      "data": "cab58ea95563471c",
+      "result": {"value": -0.5078125, "value_bits": "0xbf020000"}
+    },
+    {
+      "name": "random_102",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 23, "length": 16, "byte_order": "little_endian", "signed": false, "scale": -0.5999750303291975, "offset": -0.5},
+      "data": "9297d16228b5ca00",
+      "result": {"value": -12406.183702116818, "value_bits": "0xc641d8bc"}
+    },
+    {
+      "name": "random_103",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 36, "length": 10, "byte_order": "big_endian", "signed": false, "scale": 0.0625, "offset": -40.0},
+      "data": "ee67a73535d639c0",
+      "result": {"value": 3.625, "value_bits": "0x40680000"}
+    },
+    {
+      "name": "random_104",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 48, "byte_order": "big_endian", "signed": true, "scale": 0.00390625, "offset": -162.1421567287149},
+      "data": "65df40cb8ccb1795",
+      "result": {"value": -140646839255.0523, "value_bits": "0xd202fcd2"}
+    },
+    {
+      "name": "random_105",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 32, "byte_order": "big_endian", "signed": false, "scale": 6.347923246431073, "offset": -0.5},
+      "data": "9254d6f11558",
+      "result": {"value": 9035459793.195723, "value_bits": "0x5006a38b"}
+    },
+    {
+      "name": "random_106",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 64, "byte_order": "little_endian", "signed": true, "scale": 0.0625, "offset": -273.15},
+      "data": "022951a156c30f63",
+      "result": {"value": 4.46133669452911e+17, "value_bits": "0x5cc61f87"}
+    },
+    {
+      "name": "random_107",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 12, "byte_order": "big_endian", "signed": true, "scale": 3.0517578125e-05, "offset": -40.0},
+      "data": "df4ba511cc04d17a",
+      "result": {"value": -40.044036865234375, "value_bits": "0xc2202d18"}
+    },
+    {
+      "name": "random_108",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 43, "length": 12, "byte_order": "big_endian", "signed": true, "scale": -0.6504216790466195, "offset": 7.858679755115645},
+      "data": "15340345a6d6fda9",
+      "result": {"value": -1155.7457040592867, "value_bits": "0xc49077dd"}
+    },
+    {
+      "name": "random_109",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 40, "length": 20, "byte_order": "little_endian", "signed": false, "scale": 3.0517578125e-05, "offset": 0.0},
+      "data": "708f0c9c53ee028e",
+      "result": {"value": 28.02288818359375, "value_bits": "0x41e02ee0"}
+    },
+    {
+      "name": "random_110",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 37, "length": 20, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 100.0},
+      "data": "529e38",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_111",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 20, "length": 32, "byte_order": "big_endian", "signed": true, "scale": 5.613581367601, "offset": 0.0},
+      "data": "96706017a417ea1d",
+      "result": {"value": 69578584.00044633, "value_bits": "0x4c84b5eb"}
+    },
+    {
+      "name": "random_112",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 63, "byte_order": "little_endian", "signed": false, "scale": 0.1, "offset": 518.0084643552993},
+      "data": "139d9e745e676238",
+      "result": {"value": 4.062923469222753e+17, "value_bits": "0x5cb46e18"}
+    },
+    {
+      "name": "random_113",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 40, "byte_order": "big_endian", "signed": true, "scale": 0.01, "offset": -40.0},
+      "data": "c75226c396c66491",
+      "result": {"value": 3528376665.98, "value_bits": "0x4f524ec1"}
+    },
+    {
+      "name": "random_114",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 64, "byte_order": "big_endian", "signed": true, "scale": 8.007334290755814, "offset": 0.0},
+      "data": "7033d604886c3c90",
+      "result": {"value": 6.473962661012498e+19, "value_bits": "0x60609c57"}
+    },
+    {
+      "name": "random_115",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 8, "byte_order": "big_endian", "signed": false, "scale": 3.0517578125e-05, "offset": -273.15},
+      "data": "360e",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_116",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 12, "length": 16, "byte_order": "little_endian", "signed": false, "scale": 0.001, "offset": 90.10507645290772},
+      "data": "db6bd7c84e937ef2",
+      "result": {"value": 126.31907645290772, "value_bits": "0x42fca35e"}
+    },
+    {
+      "name": "random_117",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 18, "length": 32, "byte_order": "little_endian", "signed": false, "scale": 6.192881839135541, "offset": 0.0},
+      "data": "824b8d07211719c7",
+      "result": {"value": 7250328619.33804, "value_bits": "0x4fd8139e"}
+    },
+    {
+      "name": "random_118",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 33, "length": 31, "byte_order": "little_endian", "signed": true, "scale": 0.01, "offset": -273.15},
+      "data": "d5d3a184d6eb9c4d",
+      "result": {"value": 6510374.96, "value_bits": "0x4ac6ae4e"}
+    },
+    {
+      "name": "random_119",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 32, "length": 10, "byte_order": "big_endian", "signed": true, "scale": 0.1, "offset": 100.0},
+      "data": "4b1d873ab41f020c",
+      "result": {"value": 106.2, "value_bits": "0x42d46666"}
+    },
+    {
+      "name": "random_120",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 21, "length": 12, "byte_order": "little_endian", "signed": false, "scale": 0.4060739977408456, "offset": -14.38331105089685},
+      "data": "593d8baafd",
+      "result": {"value": 1371.1411692408683, "value_bits": "0x44ab6484"}
+    },
+    {
+      "name": "random_121",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 21, "length": 1, "byte_order": "little_endian", "signed": false, "scale": 0.01, "offset": -273.15},
+      "data": "2dea08634e190e84",
+      "result": {"value": -273.15, "value_bits": "0xc3889333"}
+    },
+    {
+      "name": "random_122",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 64, "byte_order": "big_endian", "signed": true, "scale": 0.1, "offset": -273.15},
+      "data": "0538ee74404f01c0",
+      "result": {"value": 3.763127519479703e+16, "value_bits": "0x5b05b172"}
+    },
+    {
+      "name": "random_123",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 29, "length": 31, "byte_order": "little_endian", "signed": false, "scale": 2.697495585444983, "offset": -273.15},
+      "data": "3588a64b31862410",
+      "result": {"value": 51654593.12982956, "value_bits": "0x4c450bf0"}
+    },
+    {
+      "name": "random_124",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 31, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": -911.4951631491462},
+      "data": "0fe4c09d221faa65",
+      "result": {"value": 66661527.50483685, "value_bits": "0x4c7e4b26"}
+    },
+    {
+      "name": "random_125",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 42, "length": 10, "byte_order": "little_endian", "signed": false, "scale": 1e-06, "offset": 0.0},
+      "data": "9ec8853c43fecfdd",
+      "result": {"value": 0.001023, "value_bits": "0x3a86162f"}
+    },
+    {
+      "name": "random_126",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 64, "byte_order": "little_endian", "signed": true, "scale": -5.002422708093565, "offset": 100.0},
+      "data": "6ad857190a151e05",
+      "result": {"value": -1.844670149627329e+18, "value_bits": "0xddccccae"}
+    },
+    {
+      "name": "random_127",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 8, "length": 20, "byte_order": "big_endian", "signed": true, "scale": 0.0625, "offset": 100.0},
+      "data": "616577866c3e661a",
+      "result": {"value": -17368.8125, "value_bits": "0xc687b1a0"}
+    },
+    {
+      "name": "random_128",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 46, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 0.01, "offset": -858.4664487397117},
+      "data": "4ef006639708855d",
+      "result": {"value": -858.4664487397117, "value_bits": "0xc4569dda"}
+    },
+    {
+      "name": "random_129",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 40, "length": 7, "byte_order": "big_endian", "signed": true, "scale": 5.226915197085351, "offset": -273.15},
+      "data": "946da15921387183",
+      "result": {"value": -126.79637448161014, "value_bits": "0xc2fd97be"}
+    },
+    {
+      "name": "random_130",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 9, "length": 40, "byte_order": "big_endian", "signed": false, "scale": 3.0517578125e-05, "offset": -0.5},
+      "data": "c67ded907139",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_131",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 17, "length": 12, "byte_order": "little_endian", "signed": true, "scale": 0.0625, "offset": 0.0},
+      "data": "ebb8873fe422ce9c",
+      "result": {"value": -3.8125, "value_bits": "0xc0740000"}
+    },
+    {
+      "name": "random_132",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 32, "length": 16, "byte_order": "big_endian", "signed": false, "scale": -3.4961607645684882, "offset": -610.3959387806394},
+      "data": "bf6948600cd0938b",
+      "result": {"value": -93947.39987046557, "value_bits": "0xc7b77db3"}
+    },
+    {
+      "name": "random_133",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 31, "length": 16, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": 0.0},
+      "data": "1315ae2beea6ec3f",
+      "result": {"value": 19932.0, "value_bits": "0x469bb800"}
+    },
+    {
+      "name": "random_134",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 40, "byte_order": "little_endian", "signed": false, "scale": 0.0625, "offset": -273.15},
+      "data": "4ef6371ecfc2e013",
+      "result": {"value": 1634176522.7875, "value_bits": "0x4ec2cf1c"}
+    },
+    {
+      "name": "random_135",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 16, "length": 12, "byte_order": "big_endian", "signed": true, "scale": 3.0747768242909537, "offset": 100.0},
+      "data": "92eb60b7d2ffd07b",
+      "result": {"value": 4619.921931707702, "value_bits": "0x45905f60"}
+    },
+    {
+      "name": "random_136",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 25, "length": 24, "byte_order": "big_endian", "signed": false, "scale": 0.0625, "offset": 260.2172605170506},
+      "data": "df8743a530f6cbbd",
+      "result": {"value": 312543.34226051706, "value_bits": "0x48989beb"}
+    },
+    {
+      "name": "random_137",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 6, "length": 20, "byte_order": "little_endian", "signed": false, "scale": 0.5, "offset": -273.15},
+      "data": "a4605bf02f1c2101",
+      "result": {"value": 46511.85, "value_bits": "0x4735afda"}
+    },
+    {
+      "name": "random_138",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 64, "byte_order": "little_endian", "signed": true, "scale": -8.878976603549187, "offset": 0.0},
+      "data": "83f1d5bfbd7d8c42",
+      "result": {"value": -4.257776455957886e+19, "value_bits": "0xe013b8a7"}
+    },
+    {
+      "name": "random_139",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 64, "byte_order": "little_endian", "signed": false, "scale": 1e-06, "offset": -273.15},
+      "data": "b12562e299ac6b2c",
+      "result": {"value": 3200841736831.7764, "value_bits": "0x543a5042"}
+    },
+    {
+      "name": "random_140",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 6, "length": 63, "byte_order": "big_endian", "signed": false, "scale": 0.00390625, "offset": -577.2341322185907},
+      "data": "d9",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_141",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 26, "length": 32, "byte_order": "big_endian", "signed": false, "scale": 1.0021044471909324, "offset": 100.0},
+      "data": "de21a3e828bf1dea",
+      "result": {"value": 85631637.60896543, "value_bits": "0x4ca35453"}
+    },
+    {
+      "name": "random_142",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 29, "length": 16, "byte_order": "big_endian", "signed": false, "scale": 0.0625, "offset": -273.15},
+      "data": "2f14720dc19f0923",
+      "result": {"value": 607.225, "value_bits": "0x4417ce66"}
+    },
+    {
+      "name": "random_143",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 40, "byte_order": "little_endian", "signed": true, "scale": 0.01, "offset": 0.0},
+      "data": "13b133e2d0b7303f",
+      "result": {"value": -5250844544.99, "value_bits": "0xcf9c7cc4"}
+    },
+    {
+      "name": "random_144",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 57, "length": 1, "byte_order": "little_endian", "signed": true, "scale": -5.6301627004724875, "offset": 472.06291036597213},
+      "data": "c53794b7f8112291",
+      "result": {"value": 472.06291036597213, "value_bits": "0x43ec080d"}
+    },
+    {
+      "name": "random_145",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 30, "length": 24, "byte_order": "little_endian", "signed": false, "scale": 0.01, "offset": -0.5},
+      "data": "55423883241d3822",
+      "result": {"value": 147098.56, "value_bits": "0x480fa6a4"}
+    },
+    {
+      "name": "random_146",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 54, "length": 8, "byte_order": "big_endian", "signed": true, "scale": 0.001, "offset": -273.15},
+      "data": "26a8c367f5e6ca75",
+      "result": {"value": -273.258, "value_bits": "0xc388a106"}
+    },
+    {
+      "name": "random_147",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 44, "length": 16, "byte_order": "big_endian", "signed": false, "scale": 2.7990502479884007, "offset": -273.15},
+      "data": "07b1c9209fefc060",
+      "result": {"value": 90021.41194985782, "value_bits": "0x47afd2b5"}
+    },
+    {
+      "name": "random_148",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 64, "byte_order": "big_endian", "signed": false, "scale": 0.25, "offset": -811.6082304123166},
+      "data": "c60437e89a0c2b1b",
+      "result": {"value": 3.5671477478932495e+18, "value_bits": "0x5e460438"}
+    },
+    {
+      "name": "random_149",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 63, "byte_order": "big_endian", "signed": false, "scale": 0.00390625, "offset": 0.0},
+      "data": "88f68d8c0d1f087a",
+      "result": {"value": 1.92758423165705e+16, "value_bits": "0x5a88f68e"}
+    },
+    {
+      "name": "random_150",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 37, "length": 12, "byte_order": "big_endian", "signed": false, "scale": 0.5071990447977388, "offset": 100.0},
+      "data": "de76c7c338ad20",
+      "result": {"value": 1939.6109354813987, "value_bits": "0x44f2738d"}
+    },
+    {
+      "name": "random_151",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 36, "length": 10, "byte_order": "little_endian", "signed": true, "scale": 0.001, "offset": 100.0},
+      "data": "08768322223d36ae",
+      "result": {"value": 99.954, "value_bits": "0x42c7e873"}
+    },
+    {
+      "name": "random_152",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 59, "length": 2, "byte_order": "little_endian", "signed": false, "scale": 0.00390625, "offset": 186.82397467752048},
+      "data": "cc617fba1b1add05",
+      "result": {"value": 186.82397467752048, "value_bits": "0x433ad2f0"}
+    },
+    {
+      "name": "random_153",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 16, "byte_order": "big_endian", "signed": false, "scale": 0.13006047168482482, "offset": -273.15},
+      "data": "ae78f058f1c581dd",
+      "result": {"value": 7310.025801583712, "value_bits": "0x45e47035"}
+    },
+    {
+      "name": "random_154",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 11, "length": 16, "byte_order": "little_endian", "signed": true, "scale": 0.00390625, "offset": -273.15},
+      "data": "20516d985820b932",
+      "result": {"value": -259.4859375, "value_bits": "0xc381be33"}
+    },
+    {
+      "name": "random_155",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 21, "length": 10, "byte_order": "big_endian", "signed": true, "scale": 1e-06, "offset": 0.0},
+      "data": "20deb9aab649a869",
+      "result": {"value": -0.000102, "value_bits": "0xb8d5e8d5"}
+    },
+    {
+      "name": "random_156",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 31, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 8.197522656039546, "offset": -339.448154153696},
+      "data": "3d3d9f040f5124f5",
+      "result": {"value": -339.448154153696, "value_bits": "0xc3a9b95d"}
+    },
+    {
+      "name": "random_157",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 16, "length": 8, "byte_order": "big_endian", "signed": false, "scale": 0.25, "offset": -0.5},
+      "data": "50f6f2e9bcdd06d2",
+      "result": {"value": 28.5, "value_bits": "0x41e40000"}
+    },
+    {
+      "name": "random_158",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 38, "length": 24, "byte_order": "big_endian", "signed": false, "scale": 1e-06, "offset": 100.0},
+      "data": "f05bb0cccce034ab",
+      "result": {"value": 110.076265, "value_bits": "0x42dc270c"}
+    },
+    {
+      "name": "random_159",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 13, "length": 16, "byte_order": "big_endian", "signed": true, "scale": 4.661311432539863, "offset": -40.0},
+      "data": "b065bd2c44e47a3c",
+      "result": {"value": -125391.987043862, "value_bits": "0xc7f4e7fe"}
+    },
+    {
+      "name": "random_160",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 26, "length": 24, "byte_order": "big_endian", "signed": false, "scale": 0.00390625, "offset": -854.1598276226663},
+      "data": "19d8b16bb0",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_161",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 28, "length": 7, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": -0.5},
+      "data": "4861cb9a46b5ce0e",
+      "result": {"value": 52.0, "value_bits": "0x42500000"}
+    },
+    {
+      "name": "random_162",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 5, "length": 48, "byte_order": "little_endian", "signed": true, "scale": 0.8911345017957384, "offset": -40.0},
+      "data": "5abf9ace8de04385",
+      "result": {"value": 30391156126404.87, "value_bits": "0x55dd1ff1"}
+    },
+    {
+      "name": "random_163",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 2, "length": 48, "byte_order": "big_endian", "signed": true, "scale": 0.0625, "offset": -0.5},
+      "data": "ddb164c4862acda6",
+      "result": {"value": -5073270141866.9375, "value_bits": "0xd493a6cf"}
+    },
+    {
+      "name": "random_164",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 48, "byte_order": "big_endian", "signed": false, "scale": 0.001, "offset": -79.2676361356688},
+      "data": "afe184659f78068d",
+      "result": {"value": 247958756803.17038, "value_bits": "0x5266edf9"}
+    },
+    {
+      "name": "random_165",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 42, "length": 10, "byte_order": "big_endian", "signed": false, "scale": 3.5622134547267095, "offset": -0.5},
+      "data": "5674f56a5e",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_166",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 63, "byte_order": "little_endian", "signed": true, "scale": 0.00390625, "offset": -40.0},
+      "data": "53d4f2d8fb68f9c8",
+      "result": {"value": -1.5488369398582612e+16, "value_bits": "0xda5c1a5c"}
+    },
+    {
+      "name": "random_167",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 3, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 1e-06, "offset": 0.0},
+      "data": "93a3f5ee3ab1843d",
+      "result": {"value": 0.0, "value_bits": "0x00000000"}
+    },
+    {
+      "name": "random_168",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 6, "length": 63, "byte_order": "big_endian", "signed": false, "scale": 1.874348073084084, "offset": 886.9033706952837},
+      "data": "d173a929e6328954",
+      "result": {"value": 1.1000962578553805e+19, "value_bits": "0x5f18ab45"}
+    },
+    {
+      "name": "random_169",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 42, "length": 20, "byte_order": "little_endian", "signed": true, "scale": 0.0625, "offset": -40.0},
+      "data": "4f63a070328408e1",
+      "result": {"value": -31749.9375, "value_bits": "0xc6f80be0"}
+    },
+    {
+      "name": "random_170",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 31, "length": 1, "byte_order": "little_endian", "signed": false, "scale": 0.00390625, "offset": -0.5},
+      "data": "",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_171",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 30, "length": 12, "byte_order": "big_endian", "signed": true, "scale": 8.483788901974279, "offset": -0.5},
+      "data": "300fa1e560030866",
+      "result": {"value": -7228.688144482086, "value_bits": "0xc5e1e581"}
+    },
+    {
+      "name": "random_172",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 21, "length": 40, "byte_order": "big_endian", "signed": false, "scale": 0.001, "offset": 747.2408724912198},
+      "data": "202a3db4c2e6d240",
+      "result": {"value": 1060103455.2818725, "value_bits": "0x4e7cbf94"}
+    },
+    {
+      "name": "random_173",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 48, "length": 8, "byte_order": "big_endian", "signed": true, "scale": 1e-06, "offset": 100.0},
+      "data": "3000ab3e9a1b1ec4",
+      "result": {"value": 100.000098, "value_bits": "0x42c8000d"}
+    },
+    {
+      "name": "random_174",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 64, "byte_order": "big_endian", "signed": true, "scale": -6.650944658784319, "offset": -40.0},
+      "data": "c933281ac0a8f8a8",
+      "result": {"value": 2.6263039785544913e+19, "value_bits": "0x5fb63c88"}
+    },
+    {
+      "name": "random_175",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 54, "length": 10, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": -40.0},
+      "data": "1863c2909744",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_176",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 64, "byte_order": "little_endian", "signed": true, "scale": 0.01, "offset": -903.0930507769904},
+      "data": "96e173e5671f919b",
+      "result": {"value": -7.236968595116098e+16, "value_bits": "0xdb808dec"}
+    },
+    {
+      "name": "random_177",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 30, "length": 31, "byte_order": "big_endian", "signed": false, "scale": -0.07276282349621255, "offset": -0.5},
+      "data": "ec550daf237f820e",
+      "result": {"value": -57544883.58670139, "value_bits": "0xcc5b842d"}
+    },
+    {
+      "name": "random_178",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 40, "byte_order": "big_endian", "signed": false, "scale": 0.00390625, "offset": 0.0},
+      "data": "0834d4a008223c33",
+      "result": {"value": 443174916.06640625, "value_bits": "0x4dd35280"}
+    },
+    {
+      "name": "random_179",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 21, "length": 32, "byte_order": "little_endian", "signed": false, "scale": 0.5, "offset": 100.0},
+      "data": "2ecd5d7eb22efe99",
+      "result": {"value": 2025507421.0, "value_bits": "0x4ef17595"}
+    },
+    {
+      "name": "random_180",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 30, "length": 12, "byte_order": "little_endian", "signed": false, "scale": -3.8373294891061382, "offset": -419.88067461634523},
+      "data": "358f051e",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_181",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 14, "length": 40, "byte_order": "big_endian", "signed": false, "scale": 1.0, "offset": -0.5},
+      "data": "82953e5680e6d678",
+      "result": {"value": 182480339404.5, "value_bits": "0x5229f2b4"}
+    },
+    {
+      "name": "random_182",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 44, "length": 2, "byte_order": "little_endian", "signed": false, "scale": 0.25, "offset": 0.0},
+      "data": "9d42c79e01602ac3",
+      "result": {"value": 0.5, "value_bits": "0x3f000000"}
+    },
+    {
+      "name": "random_183",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 12, "byte_order": "big_endian", "signed": true, "scale": -9.583080441847498, "offset": 0.0},
+      "data": "4ff987e4ec096e76",
+      "result": {"value": 996.6403659521397, "value_bits": "0x447928fc"}
+    },
+    {
+      "name": "random_184",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 1, "length": 63, "byte_order": "little_endian", "signed": false, "scale": 3.0517578125e-05, "offset": -332.67489140175894},
+      "data": "c49d402b2d57c8fb",
+      "result": {"value": 276837874608627.94, "value_bits": "0x577bc857"}
+    },
+    {
+      "name": "random_185",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 11, "length": 20, "byte_order": "big_endian", "signed": false, "scale": 3.0517578125e-05, "offset": 100.0},
+      "data": "c62e4ef3d59c",
+      "result": {"value": 128.61679077148438, "value_bits": "0x43009de6"}
+    },
+    {
+      "name": "random_186",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 7, "length": 64, "byte_order": "big_endian", "signed": false, "scale": 7.709710157077502, "offset": 0.0},
+      "data": "f81547af9faeb0a5",
+      "result": {"value": 1.3782088440957737e+20, "value_bits": "0x60ef14c5"}
+    },
+    {
+      "name": "random_187",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 1, "length": 48, "byte_order": "big_endian", "signed": false, "scale": 0.0625, "offset": 0.0},
+      "data": "d8adb85d8d2916f7",
+      "result": {"value": 2984489923748.3125, "value_bits": "0x542db85e"}
+    },
+    {
+      "name": "random_188",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 14, "length": 24, "byte_order": "little_endian", "signed": false, "scale": 1.0, "offset": -741.7642799362103},
+      "data": "c845c3bc241a9db5",
+      "result": {"value": 9629735.235720064, "value_bits": "0x4b12f027"}
+    },
+    {
+      "name": "random_189",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 9, "length": 48, "byte_order": "big_endian", "signed": true, "scale": -1.2832152584629632, "offset": -273.15},
+      "data": "2b27533a7534976a",
+      "result": {"value": 60941316069532.15, "value_bits": "0x565db406"}
+    },
+    {
+      "name": "random_190",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 1, "length": 63, "byte_order": "little_endian", "signed": false, "scale": 0.01, "offset": 100.0},
+      "data": "70",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_191",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 12, "length": 2, "byte_order": "little_endian", "signed": true, "scale": 1.0, "offset": -40.0},
+      "data": "5cdc18ed935dac76",
+      "result": {"value": -39.0, "value_bits": "0xc21c0000"}
+    },
+    {
+      "name": "random_192",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 2, "length": 40, "byte_order": "big_endian", "signed": false, "scale": 1.2115831191502515, "offset": -250.7516394112739},
+      "data": "e0ae7632ea87b4ef",
+      "result": {"value": 113481017973.5778, "value_bits": "0x51d35ff7"}
+    },
+    {
+      "name": "random_193",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 39, "length": 1, "byte_order": "little_endian", "signed": true, "scale": 0.25, "offset": 100.0},
+      "data": "8f4614308a1a04b2",
+      "result": {"value": 99.75, "value_bits": "0x42c78000"}
+    },
+    {
+      "name": "random_194",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 25, "length": 1, "byte_order": "big_endian", "signed": false, "scale": 0.5, "offset": -273.15},
+      "data": "d52d074b7b73d2aa",
+      "result": {"value": -272.65, "value_bits": "0xc3885333"}
+    },
+    {
+      "name": "random_195",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 38, "length": 10, "byte_order": "big_endian", "signed": false, "scale": 6.243042916950241, "offset": 0.0},
+      "data": "882879",
+      "result": {"error": "too_short"}
+    },
+    {
+      "name": "random_196",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 0, "length": 63, "byte_order": "little_endian", "signed": false, "scale": 0.01, "offset": 775.4438829449427},
+      "data": "4d86da89221ae7aa",
+      "result": {"value": 3.0914684048572224e+16, "value_bits": "0x5adba97c"}
+    },
+    {
+      "name": "random_197",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 28, "length": 31, "byte_order": "big_endian", "signed": false, "scale": 0.00390625, "offset": 0.0},
+      "data": "12f5618147c3c8c2",
+      "result": {"value": 335631.13671875, "value_bits": "0x48a3e1e4"}
+    },
+    {
+      "name": "random_198",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 28, "length": 16, "byte_order": "little_endian", "signed": false, "scale": -0.9073148422966462, "offset": -273.15},
+      "data": "6dba2c7f8a5223b3",
+      "result": {"value": -9715.575563781196, "value_bits": "0xc617ce4d"}
+    },
+    {
+      "name": "random_199",
+      "description": "Random layout and bytes (seed 20).",
+      "kind": "extract",
+      "signal": {"start_bit": 15, "length": 31, "byte_order": "little_endian", "signed": true, "scale": 0.5, "offset": -40.0},
+      "data": "d0c97e0eeb1f0faa",
+      "result": {"value": 535498326.5, "value_bits": "0x4dff5873"}
+    },
+    {
+      "name": "in_range",
+      "description": "50.0 with range [0.0, 100.0].",
+      "kind": "quality",
+      "value": 50.0,
+      "min": 0.0,
+      "max": 100.0,
+      "result": {"value_bits": "0x42480000", "quality": 0}
+    },
+    {
+      "name": "equal_to_min",
+      "description": "0.0 with range [0.0, 100.0].",
+      "kind": "quality",
+      "value": 0.0,
+      "min": 0.0,
+      "max": 100.0,
+      "result": {"value_bits": "0x00000000", "quality": 0}
+    },
+    {
+      "name": "equal_to_max",
+      "description": "100.0 with range [0.0, 100.0].",
+      "kind": "quality",
+      "value": 100.0,
+      "min": 0.0,
+      "max": 100.0,
+      "result": {"value_bits": "0x42c80000", "quality": 0}
+    },
+    {
+      "name": "below_min",
+      "description": "-0.001 with range [0.0, 100.0].",
+      "kind": "quality",
+      "value": -0.001,
+      "min": 0.0,
+      "max": 100.0,
+      "result": {"value_bits": "0x00000000", "quality": 4}
+    },
+    {
+      "name": "above_max",
+      "description": "100.0000001 with range [0.0, 100.0].",
+      "kind": "quality",
+      "value": 100.0000001,
+      "min": 0.0,
+      "max": 100.0,
+      "result": {"value_bits": "0x42c80000", "quality": 4}
+    },
+    {
+      "name": "negative_range",
+      "description": "-50.0 with range [-40.0, 215.0].",
+      "kind": "quality",
+      "value": -50.0,
+      "min": -40.0,
+      "max": 215.0,
+      "result": {"value_bits": "0xc2200000", "quality": 4}
+    },
+    {
+      "name": "rounds_to_float32",
+      "description": "14.000000000000002 with range [0.0, 25.5].",
+      "kind": "quality",
+      "value": 14.000000000000002,
+      "min": 0.0,
+      "max": 25.5,
+      "result": {"value_bits": "0x41600000", "quality": 0}
+    },
+    {
+      "name": "far_above_max",
+      "description": "1e+300 with range [0.0, 16000.0].",
+      "kind": "quality",
+      "value": 1e+300,
+      "min": 0.0,
+      "max": 16000.0,
+      "result": {"value_bits": "0x467a0000", "quality": 4}
+    }
+  ]
+}
