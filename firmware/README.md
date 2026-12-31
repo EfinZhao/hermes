@@ -162,7 +162,12 @@ The LOG stream (every logged sample at full rate, plus every CAN frame as RAW_CA
 
 ## Reading the CAN bus
 
-`can_source.cpp` starts the TWAI controller with `enable_listen_only` set, and there is no setting to turn it off. In listen-only mode the controller never transmits and never sends the ACK bit, so it can't disturb the car. That also means some other node on the bus has to ACK every frame: the ECU does on the car, but on the bench you need a second CAN node (one ESP32 alone hears nothing).
+`can_source.cpp` starts the TWAI controller with `enable_listen_only` set, and there is no setting to turn it off. In listen-only mode the controller never transmits and never sends the ACK bit, so it can't disturb the car. That also means some other node on the bus has to ACK every frame. On the car the other units do that. On the bench, one ordinary sender plus this ESP32 is not enough: nobody ACKs, so the sender treats every frame as failed and this ESP32 never receives a complete one. Use either:
+
+- two other nodes, one sending and one acknowledging, or
+- one sender in no-ACK (self-test) mode, such as a second ESP32.
+
+Every node needs its own transceiver, and the bus needs a 120 ohm resistor at each end. To check that listen-only works, connect just an ordinary sender and this ESP32: the sender should report missing ACKs.
 
 Wiring: a 3.3 V CAN transceiver (e.g. SN65HVD230) between the ESP32 and the bus, its RXD on the RX GPIO and TXD on the TX GPIO. The bitrate must match the bus exactly. With the wrong one, no frames arrive, only bus errors, and the 5 s log line says `(wrong bitrate?)`.
 
