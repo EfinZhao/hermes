@@ -1,0 +1,8 @@
+# Extra settings for running in QEMU with networking. Use a separate build folder:
+#   idf.py -B build-qemu -DSDKCONFIG=build-qemu/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qemu" qemu monitor
+# QEMU's user network puts the laptop at 10.0.2.2, so tools/receiver on the laptop gets the packets.
+CONFIG_HERMES_NETWORK_QEMU_ETH=y
+CONFIG_ETH_USE_OPENETH=y
+CONFIG_HERMES_DEST_IP="10.0.2.2"
+# QEMU has no CAN controller: use the simulated bus.
+CONFIG_HERMES_CAN_SOURCE_SIM=y

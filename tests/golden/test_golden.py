@@ -134,3 +134,33 @@ def test_invalid_cases_cover_each_error_reason():
     assert {c["error"] for c in load("invalid")["cases"]} == {
         "too_short", "bad_magic", "unsupported_format_version", "length_mismatch", "crc_mismatch",
         "record_count_mismatch"}
+
+
+# ---------------------------------------------------------------- CAN extraction vectors (issue #9)
+def extract_cases():
+    return [pytest.param(c, id=c["name"]) for c in load("can_extract")["cases"] if c["kind"] == "extract"]
+
+
+@pytest.mark.parametrize("case", extract_cases())
+def test_extract_cases_agree_with_cantools(case):
+    """The answer key is built with msgcodec; check it against an independent extractor too."""
+    from cantools.database.can import Message, Signal
+
+    s, data = case["signal"], bytes.fromhex(case["data"])
+    if "error" in case["result"]:
+        return                                     # too short or another mux value; msgcodec covers these
+    sig = Signal("s", s["start_bit"], s["length"], byte_order=s["byte_order"], is_signed=s["signed"])
+    raw = Message(0x100, "m", 8, [sig], strict=False).decode(data.ljust(8, b"\0"), scaling=False)["s"]
+    assert raw * s["scale"] + s["offset"] == case["result"]["value"]
+    assert case["result"]["value_bits"] == f"0x{struct.unpack('<I', struct.pack('<f', case['result']['value']))[0]:08x}"
+
+
+def test_extract_cases_cover_every_layout_and_outcome():
+    ex = [c for c in load("can_extract")["cases"] if c["kind"] == "extract"]
+    assert {c["signal"]["byte_order"] for c in ex} == {"big_endian", "little_endian"}
+    assert {(c["signal"]["byte_order"], c["signal"]["signed"]) for c in ex if c["signal"]["length"] == 64} >= {
+        ("little_endian", False), ("big_endian", True)}
+    assert {c["result"].get("error") for c in ex} == {None, "too_short", "mux_mismatch"}
+    assert any("mux" in c and "value" in c["result"] for c in ex)
+    q = [c for c in load("can_extract")["cases"] if c["kind"] == "quality"]
+    assert {c["result"]["quality"] for c in q} == {0, m.Q_CLAMPED}
