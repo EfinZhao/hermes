@@ -1,0 +1,47 @@
+menu "hermes"
+
+    choice HERMES_NETWORK
+        prompt "Network for the live link"
+        default HERMES_NETWORK_WIFI
+        help
+            How LIVE packets leave the device. Wi-Fi for the car and the bench; QEMU Ethernet only
+            works in the emulator (see sdkconfig.qemu); None builds and counts packets but sends nothing.
+
+        config HERMES_NETWORK_WIFI
+            bool "Wi-Fi station"
+        config HERMES_NETWORK_QEMU_ETH
+            bool "QEMU Ethernet (emulator only)"
+            select ETH_USE_OPENETH
+        config HERMES_NETWORK_NONE
+            bool "None (count packets only)"
+    endchoice
+
+    config HERMES_WIFI_SSID
+        string "Wi-Fi network name"
+        default ""
+        depends on HERMES_NETWORK_WIFI
+
+    config HERMES_WIFI_PASSWORD
+        string "Wi-Fi password (empty for an open network)"
+        default ""
+        depends on HERMES_NETWORK_WIFI
+
+    config HERMES_DEST_IP
+        string "Receiver IPv4 address"
+        default "255.255.255.255"
+        help
+            Where LIVE packets go: the laptop running tools/receiver. The default broadcasts to the
+            whole local network, which works without knowing the laptop's address, but broadcast
+            Wi-Fi frames are never retried, so set the real address when you know it.
+
+    config HERMES_DEST_PORT
+        int "Receiver UDP port"
+        range 1 65535
+        default 5005
+
+    config HERMES_LOCAL_PORT
+        int "UDP port the device listens on (for CONFIG, later)"
+        range 1 65535
+        default 5006
+
+endmenu
