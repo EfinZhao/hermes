@@ -2,7 +2,8 @@
 
 Usage: uv run python tools/make_golden.py [--check] [--out DIR]
 
-Each file holds cases: the exact bytes of packets (as hex) and the values they must decode to.
+Each file holds cases: the exact bytes of packets (as hex) and the values they must decode to, plus
+CAN signal extraction vectors (can_extract.json) for the firmware's translator.
 Firmware and receivers must produce and read these bytes exactly; see messaging/golden/README.md.
 Everything is built with msgcodec.py, so the Python reference and the answer key cannot disagree.
 Running this again gives identical files; --check fails if the committed files are out of date.
@@ -12,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import struct
 import sys
 import zlib
@@ -257,6 +259,90 @@ def invalid_file():
     return "invalid", "Packets every decoder must reject. `error` is the reason, the same for all implementations.", cases
 
 
+def can_extract_file():
+    def signal(start_bit, length, byte_order, signed=False, scale=1.0, offset=0.0):
+        return {"start_bit": start_bit, "length": length, "byte_order": byte_order, "signed": signed,
+                "scale": scale, "offset": offset}
+
+    def case(name, description, sig, data, mux=None):
+        src = {**sig, **({"mux": mux} if mux else {})}
+        data_b = bytes.fromhex(data)
+        try:
+            if mux and m.extract_signal(data_b, mux["start_bit"], mux["length"], sig["byte_order"], False, 1, 0) != mux["value"]:
+                result = {"error": "mux_mismatch"}
+            else:
+                v = m.extract_signal(data_b, sig["start_bit"], sig["length"], sig["byte_order"], sig["signed"],
+                                     sig["scale"], sig["offset"])
+                result = {"value": v, "value_bits": hex32(f32_bits(v))}
+        except m.FrameTooShort:
+            result = {"error": "too_short"}
+        got = m.extract_channel(data_b, {"src": src})                   # the function the receiver side uses
+        assert (got is None) == ("error" in result) and (got is None or got == result["value"]), name
+        return {"name": name, "description": description, "kind": "extract", "signal": sig,
+                **({"mux": mux} if mux else {}), "data": data, "result": result}
+
+    def quality(name, value, lo, hi):
+        v, q = m.apply_quality(value, {"min": lo, "max": hi})
+        return {"name": name, "description": f"{value!r} with range [{lo!r}, {hi!r}].", "kind": "quality",
+                "value": value, "min": lo, "max": hi, "result": {"value_bits": hex32(f32_bits(v)), "quality": q}}
+
+    be, le = "big_endian", "little_endian"
+    cases = [
+        case("intel_byte", "One whole byte, Intel.", signal(0, 8, le), "ab"),
+        case("motorola_16", "M130 style: start bit 7, 16 bits, Motorola. 0x1f40 = 8000.", signal(7, 16, be), "1f40000000000000"),
+        case("intel_16", "16 bits, Intel. 0x1f40 = 8000.", signal(0, 16, le), "401f"),
+        case("intel_signed_negative", "12-bit signed Intel all ones = -1, then scale and offset.",
+             signal(0, 12, le, True, 0.5, 10.0), "ff0f"),
+        case("motorola_signed_min", "8-bit signed Motorola 0x80 = -128.", signal(7, 8, be, True), "80"),
+        case("one_bit", "A single Intel bit (bit 13).", signal(13, 1, le), "0020"),
+        case("intel_crosses_bytes", "Intel, start bit 4, 12 bits.", signal(4, 12, le), "f05a"),
+        case("motorola_crosses_bytes", "Motorola, start bit 3, 10 bits.", signal(3, 10, be), "0fc0"),
+        case("intel_64_unsigned", "All 64 bits Intel, unsigned, all ones.", signal(0, 64, le), "ffffffffffffffff"),
+        case("motorola_64_signed", "All 64 bits Motorola, signed, smallest value.", signal(7, 64, be, True), "8000000000000000"),
+        case("scale_and_offset", "Coolant style: raw 0x7d * 1 - 40 = 85.", signal(7, 8, be, False, 1.0, -40.0), "7d"),
+        case("decimal_scale", "Battery style: raw 0x8c * 0.1 = 14.0 (as a double, then float32).",
+             signal(47, 8, be, False, 0.1, 0.0), "00000000008c"),
+        case("too_short_intel", "Byte 7 needed, frame has 7 bytes.", signal(56, 8, le), "00000000000000"),
+        case("too_short_motorola", "Two bytes needed, frame has one.", signal(7, 16, be), "12"),
+        case("too_short_empty", "A frame with no data.", signal(0, 1, le), ""),
+        case("mux_match", "E888 style: selector byte 0 = 3 selects this signal.", signal(8, 16, le), "0334120000000000",
+             mux={"start_bit": 0, "length": 8, "value": 3}),
+        case("mux_mismatch", "Selector byte 0 = 4: another signal's frame.", signal(8, 16, le), "0434120000000000",
+             mux={"start_bit": 0, "length": 8, "value": 3}),
+        case("mux_motorola", "Motorola selector (same byte order as the signal).", signal(15, 16, be),
+             "0212340000000000", mux={"start_bit": 7, "length": 8, "value": 2}),
+    ]
+
+    rng = random.Random(20)                                             # fixed seed: same file every run
+    scales = [1.0, 0.1, 0.01, 0.001, 0.5, 0.25, 1e-6, 3.0517578125e-05, 0.00390625, 0.0625]
+    offsets = [0.0, -40.0, -273.15, 100.0, -0.5]
+    for i in range(200):
+        order = rng.choice([be, le])
+        length = rng.choice([1, 2, 7, 8, 10, 12, 16, 16, 20, 24, 31, 32, 40, 48, 63, 64])
+        while True:
+            start = rng.randrange(64)
+            if max(p // 8 for p in m.bit_positions(start, length, order)) < 8 and min(m.bit_positions(start, length, order)) >= 0:
+                break
+        scale = rng.choice(scales) if i % 3 else rng.uniform(-10, 10)
+        offset = rng.choice(offsets) if i % 4 else rng.uniform(-1000, 1000)
+        data = bytes(rng.randrange(256) for _ in range(8 if i % 5 else rng.randrange(9)))   # some frames are short
+        cases.append(case(f"random_{i:03d}", "Random layout and bytes (seed 20).",
+                          signal(start, length, order, rng.random() < 0.4, scale, offset), data.hex()))
+
+    cases += [
+        quality("in_range", 50.0, 0.0, 100.0),
+        quality("equal_to_min", 0.0, 0.0, 100.0),
+        quality("equal_to_max", 100.0, 0.0, 100.0),
+        quality("below_min", -0.001, 0.0, 100.0),
+        quality("above_max", 100.0000001, 0.0, 100.0),
+        quality("negative_range", -50.0, -40.0, 215.0),
+        quality("rounds_to_float32", 14.000000000000002, 0.0, 25.5),
+        quality("far_above_max", 1e300, 0.0, 16000.0),
+    ]
+    return "can_extract", ("CAN signal extraction (DBC bit numbering) and range clamping, as msgcodec.extract_channel "
+                           "and apply_quality compute them. The firmware translator must give the same results."), cases
+
+
 # ---------------------------------------------------------------- output
 def dump(obj, level: int = 0) -> str:
     """JSON with 2-space indentation, except that objects/lists holding only plain values (one record,
@@ -274,7 +360,7 @@ def dump(obj, level: int = 0) -> str:
 
 def render() -> dict[str, str]:
     files = {}
-    for builder in (data_file, raw_can_file, config_file, ack_file, crc_file, invalid_file):
+    for builder in (data_file, raw_can_file, config_file, ack_file, crc_file, invalid_file, can_extract_file):
         name, description, cases = builder()
         doc = {"description": description, "format_version": m.FORMAT_VERSION, "magic": f"0x{m.MAGIC:04x}",
                "header_bytes": m.HEADER.size, "footer_bytes": m.FOOTER.size, "cases": cases}
